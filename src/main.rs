@@ -66,7 +66,7 @@ fn main() {
     if let Commands::Build { input, .. } = cli.command {
         let file_str = fs::read_to_string(input).expect("Failed to read input file.");
         let (ast, tick_ast) = parse::gen_ast(&file_str).unwrap();
-        let (mut ast, _, mut errs) = preprocess::preprocess(&ast);
+        let (mut ast, defs, mut errs) = preprocess::preprocess(&ast);
         let mut vars = HashMap::new();
         vars.insert("width".to_owned(), ExprType::Num);
         vars.insert("height".to_owned(), ExprType::Num);
@@ -79,7 +79,7 @@ fn main() {
             ast.push(tick_ast)
         }
         type_check(&mut ast, &mut vars, &mut funcs, &mut errs);
-        let transpiled = transpile_many(ast, None, 0, None);
+        let transpiled = transpile_many(ast, &defs, None, 0, None);
 
         if !errs.is_empty() {
             eprintln!("\nErrors:");

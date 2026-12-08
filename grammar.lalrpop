@@ -170,6 +170,7 @@ Comp: ComparisonOp = {
 A: Expr = {
     <n:Num> => Expr::Num(n),
     <v:Var> => Expr::Var(v),
+    "##" <v:Var> "##" => Expr::PrepVal(v),
     "(" <Atom> ")",
     "|" <v:Boxed<AtomInner>> "|" => Expr::Abs(v),
     List,

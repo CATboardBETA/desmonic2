@@ -96,6 +96,7 @@ pub enum Expr {
     Div(Box<Expr>, Box<Expr>),
     Exp(Box<Expr>, Box<Expr>),
     Var(String),
+    PrepVal(String),
     If {
         cmp: Comparison,
         body: Box<Expr>,

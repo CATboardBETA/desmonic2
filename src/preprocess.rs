@@ -94,8 +94,13 @@ pub fn preprocess(stmts: &[Statement]) -> (Vec<Statement>, HashMap<String, Def>,
     (new, defs, errs)
 }
 
-fn preprocess_one(stmt: &Statement, stmt_iter: &mut slice::Iter<Statement>, new: &mut Vec<Statement>, defs: &mut HashMap<String, Def>, errs: &mut Vec<String>)
-{
+fn preprocess_one(
+    stmt: &Statement,
+    stmt_iter: &mut slice::Iter<Statement>,
+    new: &mut Vec<Statement>,
+    defs: &mut HashMap<String, Def>,
+    errs: &mut Vec<String>,
+) {
     if let Statement::Preprocessor(prep) = stmt {
         match prep {
             Preprocessor::Define(n, v) => {
@@ -118,7 +123,8 @@ fn preprocess_one(stmt: &Statement, stmt_iter: &mut slice::Iter<Statement>, new:
                         had_endif = false;
                         break;
                     } else if deffed {
-                        let (mut new_exprs, new_defs, mut new_errs) = preprocess(slice::from_ref(stmt));
+                        let (mut new_exprs, new_defs, mut new_errs) =
+                            preprocess(slice::from_ref(stmt));
                         new.append(&mut new_exprs);
                         defs.extend(new_defs);
                         errs.append(&mut new_errs)
@@ -138,7 +144,8 @@ fn preprocess_one(stmt: &Statement, stmt_iter: &mut slice::Iter<Statement>, new:
                         had_endif = false;
                         break;
                     } else if !deffed {
-                        let (mut new_exprs, new_defs, mut new_errs) = preprocess(slice::from_ref(stmt));
+                        let (mut new_exprs, new_defs, mut new_errs) =
+                            preprocess(slice::from_ref(stmt));
                         new.append(&mut new_exprs);
                         defs.extend(new_defs);
                         errs.append(&mut new_errs)
@@ -180,7 +187,7 @@ fn eval_pexpr(e: &PExpr, defs: &HashMap<String, Def>, errs: &mut Vec<String>) ->
                 errs.push("Exponential must be of a num to a num".to_owned());
                 Def::Err
             }
-        },
+        }
         PExpr::Str(s) => Def::Str(s.clone()),
     }
 }

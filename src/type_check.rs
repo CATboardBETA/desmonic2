@@ -708,5 +708,6 @@ pub fn check(
             }
             ret_ty.unwrap_or(ExprType::Conflict)
         }
+        Expr::PrepVal(_) => ExprType::Num
     }
 }
