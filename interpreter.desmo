@@ -1,0 +1,571 @@
+
+folder "Memory (keep closed while running)" {
+    note "Adjust this for more or less memory";
+    note "Stores all of memory, including program data.\n\nThe program counter starts at the second index, so that Mem[1] can represent null.";
+    let M = foreach a in [1~1000] { 0 };
+    note "Standard output stream; two most recent outputs are displayed.";
+    let Stdout = [0,0,0,0,0];
+    let Stdin = [0,0,0,0,0];
+    note "Reset the memory to its initial state.";
+    let ResetMem = act { M -> foreach a in [1~1000] { 0 }; Stdout -> [0,0,0,0,0]; Stdin -> [0,0,0,0,0] };
+}
+
+folder "Program Counter" {
+    note "The Program Counter is one-indexed, to match how Desmos indexes lists. Therefore, it defaults to 2 (index 1 is null).";
+    let ProgCounter = 2;
+    note "Reset the PC to the initial state.";
+    let ResetProgCounter = act { ProgCounter -> 2 };
+}
+
+folder "Random Utilities" {
+    fn L_upd(L: L<Num>, i: Num, new_v: Num) {
+        if [1~count(L)] == i {
+            new_v
+        } else {
+            L
+        }
+    }
+    fn L_swap(L: L<Num>, i1: Num, i2: Num) {
+        if [1~count(L)] == i1 {
+            L[i2]
+        } elif [1~count(L)] == i2 {
+            L[i1]
+        } else {
+            L
+        }
+    }
+}
+
+folder "Opcode Interpreter" {
+    note "This is the meat of the project. One massive piecewise (or switch statement in the source code), each branch representing a specific opcode.";
+    note "Below this is implementations of every opcode. \n\nIn notes, `A(x)` = address x, `imm(x)` = immediate x, and `PC` = Program Counter";
+
+    note "Load `imm(PC + 2)` into `A(PC + 1)`";
+    fn LdImm() {
+        act { M -> L_upd(M, M[ProgCounter + 1], M[ProgCounter + 2]); ProgCounter -> ProgCounter + 3 }
+    }
+
+    note "Swaps the values at `A(PC + 1)` and `A(PC + 2)`";
+    fn Swap() {
+        act { M -> L_swap(M, M[ProgCounter + 1], M[ProgCounter + 2]); ProgCounter -> ProgCounter + 3 }
+    }
+
+    note "Zeroes the value at `A(PC + 1)`";
+    fn Zero() {
+        act { M -> L_upd(M, M[ProgCounter + 1], 0); ProgCounter -> ProgCounter + 2 }
+    }
+
+    note "Copies the value at `A(PC + 1)` into `A(PC + 2)`";
+    fn Copy() {
+        act { M -> L_upd(M, M[ProgCounter + 2], M[M[ProgCounter + 1]]); ProgCounter -> ProgCounter + 3 }
+    }
+
+    note "Increments the value at `A(PC + 1)`";
+    fn Incr() {
+        act { M -> L_upd(M, M[ProgCounter + 1], M[M[ProgCounter + 1]] + 1 ); ProgCounter -> ProgCounter + 2 }
+    }
+
+    note "Decrements the value at `A(PC + 1)`";
+    fn Decr() {
+        act { M -> L_upd(M, M[ProgCounter + 1], M[M[ProgCounter + 1]] - 1 ); ProgCounter -> ProgCounter + 2 }
+    }
+
+    note "Jumps to `A(PC + 1)`";
+    fn Jump() {
+        act { ProgCounter -> M[ProgCounter + 1]}
+    }
+
+    note "Jumps to `A(PC + 1)` if `A(PC + 2)` is zero, else continue at `PC + 3`";
+    fn Jmpz() {
+        if M[ProgCounter + 2] == 0 {
+            act { ProgCounter -> M[ProgCounter + 1] }
+        } else {
+            act { ProgCounter -> ProgCounter + 3 }
+        }
+    }
+
+    note "Adds `A(PC + 1)` to `A(PC + 2)`, and store the result in `A(PC + 3)`";
+    fn Add() {
+        act { M -> L_upd(M, M[ProgCounter + 3], M[M[ProgCounter + 2]] + M[M[ProgCounter + 1]]); ProgCounter -> ProgCounter + 4 }
+    }
+
+    note "Subtracts `A(PC + 1)` from `A(PC + 2)`, and store the result in `A(PC + 3)`";
+    fn Sub() {
+        act { M -> L_upd(M, M[ProgCounter + 3], M[M[ProgCounter + 2]] - M[M[ProgCounter + 1]]); ProgCounter -> ProgCounter + 4 }
+    }
+
+    note "Multiplies `A(PC + 1)` by `A(PC + 2)`, and store the result in `A(PC + 3)`";
+    fn Mul() {
+        act { M -> L_upd(M, M[ProgCounter + 3], M[M[ProgCounter + 2]] * M[M[ProgCounter + 1]]); ProgCounter -> ProgCounter + 4 }
+    }
+
+    note "Divides `A(PC + 1)` by `A(PC + 2)`, and store the result as a float in `A(PC + 3)`";
+    fn Div() {
+        act { M -> L_upd(M, M[ProgCounter + 3], M[M[ProgCounter + 2]] / M[M[ProgCounter + 1]]); ProgCounter -> ProgCounter + 4 }
+    }
+
+    note "Subtracts `A(PC + 1)` from `A(PC + 2)`, and store the result as a floored integer in `A(PC + 3)`";
+    fn DivI() {
+        act { M -> L_upd(M, M[ProgCounter + 3], floor(M[M[ProgCounter + 2]] / M[M[ProgCounter + 1]])); ProgCounter -> ProgCounter + 4 }
+    }
+
+    note "Pushes a `A(PC + 1)` to the standard output stream.";
+    fn Out() {
+        act { Stdout -> [M[M[ProgCounter + 1]], Stdout[1], Stdout[2], Stdout[3], Stdout[4]]; ProgCounter -> ProgCounter + 2 }
+    }
+
+    note "Pops the topmost value of the standard input stream into `A(PC + 1)`. The new bottommost value is set to zero.";
+    fn In() {
+        act { M -> L_upd(M, M[ProgCounter + 1], Stdin[1]); Stdin -> [Stdin[2], Stdin[3], Stdin[4], Stdin[5], 0]; ProgCounter -> ProgCounter + 2 }
+    }
+
+    note "Big ol switch as mentioned before";
+    let next = switch M[ProgCounter] {
+        // No-op, but I still need an action for this to compile. So I have an action that just updates the PC
+        case 0 { act { ProgCounter -> ProgCounter + 1 } }
+        case 1 { LdImm() }
+        case 2 { Swap() }
+        case 3 { Zero() }
+        case 4 { Copy() }
+        case 5 { Incr() }
+        case 6 { Decr() }
+        case 7 { Jump() }
+        case 8 { Jmpz() }
+        case 9 { Add() }
+        case 10 { Sub() }
+        case 11 { Mul() }
+        case 12 { Div() }
+        case 13 { DivI() }
+        case 14 { Out() }
+        case 15 { In() }
+    };
+}
+
+folder "UI" {
+    let CurrentOpc = M[ProgCounter];
+    let T_size = width/750;
+    style {
+        x + 1 > x;
+    } as {
+        color: "#000",
+        fillOpacity: "1"
+    }
+    let VIS_ADDRS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+    style {
+        let ADDR_RANGES = [(0, 10), (0, 10), (0, 10), (0, 10), (0, 10), (0, 10), (0, 10), (0, 10), (0, 10), (0, 10)];
+    } as { hidden: "true" }
+
+    let ADDR_COLORS = foreach i in [1~count(VIS_ADDRS)] {
+        let range = ADDR_RANGES[i];
+        hsv(M[VIS_ADDRS[i]] * 120 / (range.y - range.x), 1, 1)
+    };
+
+    fn Rect(at: Point) {
+        polygon([at, (at.x, at.y + 1), (at.x + 1, at.y + 1), (at.x + 1, at.y)])
+    }
+
+    fn RectSmall(at: Point) {
+        polygon([at, (at.x, at.y + 0.5), (at.x + 0.5, at.y + 0.5), (at.x + 0.5, at.y)])
+    }
+
+    style {
+        [Rect((-9.5,5)), Rect((-7.5,5)), Rect((-5.5,5)), Rect((-3.5,5)), Rect((-1.5,5)), Rect((0.5,5)), Rect((2.5,5)), Rect((4.5,5)), Rect((6.5,5)), Rect((8.5,5))];
+    } as {
+        fillOpacity: "0",
+        lineWidth: "4",
+        color: "#eee"
+    }
+
+    style {
+        [Rect((-9.5,5)), Rect((-7.5,5)), Rect((-5.5,5)), Rect((-3.5,5)), Rect((-1.5,5)), Rect((0.5,5)), Rect((2.5,5)), Rect((4.5,5)), Rect((6.5,5)), Rect((8.5,5))];
+    } as {
+        lines: "false",
+        fillOpacity: "1",
+        // This must be kept in sync with the var name above.
+        colorLatex: "A_{DDRCOLORS}"
+    }
+
+    style {
+        polygon([(-9, 3), (-9, 4), (-6, 4), (-6, 3)]);
+        polygon([(-5, 3), (-5, 4), (5, 4), (5, 3)]);
+        polygon([(-9, -4), (-9, 2), (-0.5, 2), (-0.5, -4)]);
+        polygon([(9, -4), (9, 2), (0.5, 2), (0.5, -4)]);
+        polygon([(9, 3), (9, 4), (6, 4), (6, 3)]);
+    } as {
+        color: "#222",
+        fillOpacity: "0.75"
+    }
+    
+    style {
+        (-7.5, 3.5);
+    } as {
+        hidden: "true",
+        color: "#eee",
+        // Keep in sync with the name of the PC var
+        label: "PC: `${P_{rogCounter}}`",
+        suppressTextOutline: "true",
+        labelSize: "T_{size}",
+        showLabel: "true"
+    }
+    style {
+        (0, 3.5);
+    } as {
+        hidden: "true",
+        color: "#eee",
+        label: "Current Opcode: `${C_{urrentOpc}}`",
+        suppressTextOutline: "true",
+        labelSize: "T_{size}",
+        showLabel: "true"
+    }
+
+    // -- Stdout --
+
+    let s1 = Stdout[1];
+    let s2 = Stdout[2];
+    let s3 = Stdout[3];
+    let s4 = Stdout[4];
+    let s5 = Stdout[5];
+
+    style {
+        (4.75, 1.5);
+    } as {
+        hidden: "true",
+        color: "#eee",
+        label: "Stdout:",
+        suppressTextOutline: "true",
+        labelSize: "T_{size}",
+        showLabel: "true"
+    }
+    style {
+        (4.75, 0.5);
+    } as {
+        hidden: "true",
+        color: "#eee",
+        label: "`${s_{1}}`",
+        suppressTextOutline: "true",
+        labelSize: "T_{size}",
+        showLabel: "true"
+    }
+    style {
+        (4.75, -0.5);
+    } as {
+        hidden: "true",
+        color: "#eee",
+        label: "`${s_{2}}`",
+        suppressTextOutline: "true",
+        labelSize: "T_{size}",
+        showLabel: "true"
+    }
+    style {
+        (4.75, -1.5);
+    } as {
+        hidden: "true",
+        color: "#eee",
+        label: "`${s_{3}}`",
+        suppressTextOutline: "true",
+        labelSize: "T_{size}",
+        showLabel: "true"
+    }
+    style {
+        (4.75, -2.5);
+    } as {
+        hidden: "true",
+        color: "#eee",
+        label: "`${s_{4}}`",
+        suppressTextOutline: "true",
+        labelSize: "T_{size}",
+        showLabel: "true"
+    }
+    style {
+        (4.75, -3.5);
+    } as {
+        hidden: "true",
+        color: "#eee",
+        label: "`${s_{5}}`",
+        suppressTextOutline: "true",
+        labelSize: "T_{size}",
+        showLabel: "true"
+    }
+
+    // -- Stdin --
+
+    let s6 = Stdin[1];
+    let s7 = Stdin[2];
+    let s8 = Stdin[3];
+    let s9 = Stdin[4];
+    let s10 = Stdin[5];
+
+    style {
+        (-4.75, 1.5);
+    } as {
+        hidden: "true",
+        color: "#eee",
+        label: "Stdin:",
+        suppressTextOutline: "true",
+        labelSize: "T_{size}",
+        showLabel: "true"
+    }
+    style {
+        (-4.75, 0.5);
+    } as {
+        hidden: "true",
+        color: "#eee",
+        label: "`${s_{6}}`",
+        suppressTextOutline: "true",
+        labelSize: "T_{size}",
+        showLabel: "true"
+    }
+    style {
+        (-4.75, -0.5);
+    } as {
+        hidden: "true",
+        color: "#eee",
+        label: "`${s_{7}}`",
+        suppressTextOutline: "true",
+        labelSize: "T_{size}",
+        showLabel: "true"
+    }
+    style {
+        (-4.75, -1.5);
+    } as {
+        hidden: "true",
+        color: "#eee",
+        label: "`${s_{8}}`",
+        suppressTextOutline: "true",
+        labelSize: "T_{size}",
+        showLabel: "true"
+    }
+    style {
+        (-4.75, -2.5);
+    } as {
+        hidden: "true",
+        color: "#eee",
+        label: "`${s_{9}}`",
+        suppressTextOutline: "true",
+        labelSize: "T_{size}",
+        showLabel: "true"
+    }
+    style {
+        (-4.75, -3.5);
+    } as {
+        hidden: "true",
+        color: "#eee",
+        label: "`${s_{10}}`",
+        suppressTextOutline: "true",
+        labelSize: "T_{size}",
+        showLabel: "true"
+    }
+
+    // Stdin input buttons
+
+    fn decS(i: Num) {
+        act { Stdin -> L_upd(Stdin, i, Stdin[i] - 1) }
+    }
+
+
+    fn incS(i: Num) {
+        act { Stdin -> L_upd(Stdin, i, Stdin[i] + 1) }
+    }
+
+    style {
+        RectSmall((-6,.25));
+    } as {
+        color: "#222",
+        fillOpacity: "0.75",
+        clickableInfo.enabled: "true",
+        clickableInfo.latex: "d_{ecS}\\left(1\\right)"
+    }
+
+    style {
+        RectSmall((-6,-0.75));
+    } as {
+        color: "#222",
+        fillOpacity: "0.75",
+        clickableInfo.enabled: "true",
+        clickableInfo.latex: "d_{ecS}\\left(2\\right)"
+    }
+
+    style {
+        RectSmall((-6,-1.75));
+    } as {
+        color: "#222",
+        fillOpacity: "0.75",
+        clickableInfo.enabled: "true",
+        clickableInfo.latex: "d_{ecS}\\left(3\\right)"
+    }
+
+    style {
+        RectSmall((-6,-2.75));
+    } as {
+        color: "#222",
+        fillOpacity: "0.75",
+        clickableInfo.enabled: "true",
+        clickableInfo.latex: "d_{ecS}\\left(4\\right)"
+    }
+
+    style {
+        RectSmall((-6,-3.75));
+    } as {
+        color: "#222",
+        fillOpacity: "0.75",
+        clickableInfo.enabled: "true",
+        clickableInfo.latex: "d_{ecS}\\left(5\\right)"
+    }
+
+    style {
+        RectSmall((-4,.25));
+    } as {
+        color: "#222",
+        fillOpacity: "0.75",
+        clickableInfo.enabled: "true",
+        clickableInfo.latex: "i_{ncS}\\left(1\\right)"
+    }
+
+    style {
+        RectSmall((-4,-0.75));
+    } as {
+        color: "#222",
+        fillOpacity: "0.75",
+        clickableInfo.enabled: "true",
+        clickableInfo.latex: "i_{ncS}\\left(2\\right)"
+    }
+
+    style {
+        RectSmall((-4,-1.75));
+    } as {
+        color: "#222",
+        fillOpacity: "0.75",
+        clickableInfo.enabled: "true",
+        clickableInfo.latex: "i_{ncS}\\left(3\\right)"
+    }
+
+    style {
+        RectSmall((-4,-2.75));
+    } as {
+        color: "#222",
+        fillOpacity: "0.75",
+        clickableInfo.enabled: "true",
+        clickableInfo.latex: "i_{ncS}\\left(4\\right)"
+    }
+
+    style {
+        RectSmall((-4,-3.75));
+    } as {
+        color: "#222",
+        fillOpacity: "0.75",
+        clickableInfo.enabled: "true",
+        clickableInfo.latex: "i_{ncS}\\left(5\\right)"
+    }
+
+    // Stdin update buttons (by ten)
+
+    fn decS10(i: Num) {
+        act { Stdin -> L_upd(Stdin, i, Stdin[i] - 10) }
+    }
+
+
+    fn incS10(i: Num) {
+        act { Stdin -> L_upd(Stdin, i, Stdin[i] + 10) }
+    }
+
+    style {
+        RectSmall((-7,.25));
+    } as {
+        color: "#222",
+        fillOpacity: "0.75",
+        clickableInfo.enabled: "true",
+        clickableInfo.latex: "d_{ecS10}\\left(1\\right)"
+    }
+
+    style {
+        RectSmall((-7,-0.75));
+    } as {
+        color: "#222",
+        fillOpacity: "0.75",
+        clickableInfo.enabled: "true",
+        clickableInfo.latex: "d_{ecS10}\\left(2\\right)"
+    }
+
+    style {
+        RectSmall((-7,-1.75));
+    } as {
+        color: "#222",
+        fillOpacity: "0.75",
+        clickableInfo.enabled: "true",
+        clickableInfo.latex: "d_{ecS10}\\left(3\\right)"
+    }
+
+    style {
+        RectSmall((-7,-2.75));
+    } as {
+        color: "#222",
+        fillOpacity: "0.75",
+        clickableInfo.enabled: "true",
+        clickableInfo.latex: "d_{ecS10}\\left(4\\right)"
+    }
+
+    style {
+        RectSmall((-7,-3.75));
+    } as {
+        color: "#222",
+        fillOpacity: "0.75",
+        clickableInfo.enabled: "true",
+        clickableInfo.latex: "d_{ecS10}\\left(5\\right)"
+    }
+
+    style {
+        RectSmall((-3,.25));
+    } as {
+        color: "#222",
+        fillOpacity: "0.75",
+        clickableInfo.enabled: "true",
+        clickableInfo.latex: "i_{ncS10}\\left(1\\right)"
+    }
+
+    style {
+        RectSmall((-3,-0.75));
+    } as {
+        color: "#222",
+        fillOpacity: "0.75",
+        clickableInfo.enabled: "true",
+        clickableInfo.latex: "i_{ncS10}\\left(2\\right)"
+    }
+
+    style {
+        RectSmall((-3,-1.75));
+    } as {
+        color: "#222",
+        fillOpacity: "0.75",
+        clickableInfo.enabled: "true",
+        clickableInfo.latex: "i_{ncS10}\\left(3\\right)"
+    }
+
+    style {
+        RectSmall((-3,-2.75));
+    } as {
+        color: "#222",
+        fillOpacity: "0.75",
+        clickableInfo.enabled: "true",
+        clickableInfo.latex: "i_{ncS10}\\left(4\\right)"
+    }
+
+    style {
+        RectSmall((-3,-3.75));
+    } as {
+        color: "#222",
+        fillOpacity: "0.75",
+        clickableInfo.enabled: "true",
+        clickableInfo.latex: "i_{ncS10}\\left(5\\right)"
+    }
+}
+
+note "Reset everything to the initial state";
+let ResetAll = act { M -> foreach a in [1~1000] { 0 }; ProgCounter -> 2; Stdout -> [0,0,0,0,0]; Stdin -> [0,0,0,0,0] };
+
+note "How many milliseconds between ticker ticks? (0 = as fast as possible)";
+let interval = 1000;
+
+let Fib = act { ProgCounter -> 2; Stdout -> [0,0,0,0,0]; Stdin -> [0,0,0,0,0]; M -> [0,9,13,14,13,2,13,14,14,13,7,2,0,1] };
+let Cat = act { ProgCounter -> 2; Stdout -> [0,0,0,0,0]; Stdin -> [0,0,0,0,0]; M -> [0,15,8,14,8,7,2,0] };
+// Yippee ticker :P
+tick { next } every interval
