@@ -2,6 +2,7 @@ use crate::parse::{Comparison, Dot, Expr, Index, Statement, SwitchCase};
 use crate::preprocess::Def;
 use crate::type_check::{BUILTIN_FUNCS, ExprType, StructStorage};
 use convert_case::ccase;
+use regex::{Captures, regex};
 use serde_json::Value;
 use std::collections::HashMap;
 use std::ops::Deref;
@@ -188,6 +189,7 @@ pub fn transpile_many(
                 id += 1;
             }
             Statement::Styled { stmts, style } => {
+                let re = regex!(r#"##[_a-zA-Z][_a-zA-Z0-9]*##"#);
                 let new = transpile_many(stmts, prep_defs, fn_name, id, fold_id);
                 let len = new.len();
                 exprs.extend(new.into_iter().map(|mut x| {
@@ -197,6 +199,21 @@ pub fn transpile_many(
                         let mut nested = hm();
                         for (k, v) in style.iter() {
                             let v = v.replace("\\\\", "\\");
+                            let v = re
+                                .replace_all(&v, |caps: &Captures| {
+                                    match prep_defs
+                                        .get(
+                                            caps[0].to_owned().strip_circumfix("##", "##").unwrap(),
+                                        )
+                                        .unwrap()
+                                    {
+                                        Def::Err => "0".to_string(),
+                                        Def::Num(n) => n.to_string(),
+                                        Def::Str(s) => s.clone(),
+                                        Def::Deffed => "1".to_string(),
+                                    }
+                                })
+                                .to_string();
                             if k.len() > 1 {
                                 for x in k[1..].iter() {
                                     nested.insert(
