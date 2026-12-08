@@ -173,6 +173,29 @@ pub enum Statement {
     Ticker(Vec<Expr>, Expr),
     Note(String),
     Folder(String, Vec<Statement>),
+    Preprocessor(Preprocessor),
+}
+
+#[derive(Debug, PartialEq, Clone)]
+pub enum Preprocessor {
+    Define(String, Option<PExpr>),
+    Undef(String),
+    IfDef(String),
+    IfNDef(String),
+    EndIf,
+}
+
+#[derive(Debug, PartialEq, Clone)]
+pub(crate) enum PExpr {
+    Num(f32),
+    Var(String),
+    Str(String),
+    Neg(Box<PExpr>),
+    Add(Box<PExpr>, Box<PExpr>),
+    Sub(Box<PExpr>, Box<PExpr>),
+    Mul(Box<PExpr>, Box<PExpr>),
+    Div(Box<PExpr>, Box<PExpr>),
+    Exp(Box<PExpr>, Box<PExpr>),
 }
 
 fn bx<T>(x: T) -> Box<T> {

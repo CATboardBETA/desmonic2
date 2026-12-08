@@ -275,7 +275,8 @@ pub fn transpile_many(
                 let mut other = hm();
                 other.insert("hidden".to_string(), Value::Bool(true));
                 exprs.extend(transpile_many(stmts, fn_name, id, Some(f_id)))
-            }
+            },
+            Statement::Preprocessor(_) => unreachable!("Preprocessor call not eliminated in preprocess pass!")
         }
     }
     exprs

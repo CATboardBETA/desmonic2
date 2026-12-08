@@ -12,6 +12,7 @@ use std::sync::atomic::Ordering;
 
 mod generate;
 mod parse;
+mod preprocess;
 mod transpile;
 mod type_check;
 
@@ -64,7 +65,8 @@ fn main() {
     let cli = Cli::parse();
     if let Commands::Build { input, .. } = cli.command {
         let file_str = fs::read_to_string(input).expect("Failed to read input file.");
-        let (mut ast, tick_ast) = parse::gen_ast(&file_str).unwrap();
+        let (ast, tick_ast) = parse::gen_ast(&file_str).unwrap();
+        let (mut ast, _, mut errs) = preprocess::preprocess(&ast);
         let mut vars = HashMap::new();
         vars.insert("width".to_owned(), ExprType::Num);
         vars.insert("height".to_owned(), ExprType::Num);
@@ -73,7 +75,6 @@ fn main() {
             .into_iter()
             .map(|(k, (v1, v2, _))| (k, (v1, v2)))
             .collect();
-        let mut errs = vec![];
         if let Some(tick_ast) = tick_ast {
             ast.push(tick_ast)
         }
@@ -283,8 +284,13 @@ fn type_check(
             Statement::Note(_) => {
                 // Notes have nothing to check :-)
             }
+
             Statement::Folder(_, stmts) => {
                 type_check(stmts, vars, funcs, errs);
+            }
+
+            Statement::Preprocessor(_) => {
+                unreachable!("Preprocessor should have been eliminated by typecheck pass")
             }
         }
     }

@@ -2,7 +2,7 @@ use std::str::FromStr;
 use std::collections::HashMap;
 use std::vec;
 use std::sync::{Arc, Mutex};
-use crate::parse::{Dot, Comparison, ComparisonOp, Elif, Expr, Statement, Index,  SwitchCase, bx};
+use crate::parse::{Dot, Comparison, ComparisonOp, Elif, Expr, Statement, Index,  SwitchCase, Preprocessor, PExpr, bx};
 use crate::type_check::{ExprType, STRUCTS, StructTy, StructStorage};
 
 grammar;
@@ -29,10 +29,21 @@ Stmt: Statement = {
     <Styled>,
     <Struct>,
     <Folder>,
+    "#" <p:Preprocessor> ";" =>  Statement::Preprocessor(p),
 }
 
+Preprocessor: Preprocessor = {
+    "DEFINE" <v:Var> => Preprocessor::Define(v, None),
+    "DEFINE" <v:Var> <e:PAtom> => Preprocessor::Define(v, Some(e)),
+    "IFDEF" <v:Var> => Preprocessor::IfDef(v),
+    "IFNDEF" <v:Var> => Preprocessor::IfNDef(v),
+    "UNDEF" <v:Var> => Preprocessor::Undef(v),
+    "ENDIF" => Preprocessor::EndIf,
+};
+
+
 Folder: Statement = {
- "folder" <n:Str> "{" <ss:Stmt*> "}" => Statement::Folder(n, ss)
+    "folder" <n:Str> "{" <ss:Stmt*> "}" => Statement::Folder(n, ss)
 };
 
 
@@ -157,13 +168,37 @@ Comp: ComparisonOp = {
 };
 
 A: Expr = {
-    Num,
+    <n:Num> => Expr::Num(n),
     <v:Var> => Expr::Var(v),
     "(" <Atom> ")",
     "|" <v:Boxed<AtomInner>> "|" => Expr::Abs(v),
     List,
     Point,
     Call,
+}
+
+PA: PExpr = {
+    <n:Num> => PExpr::Num(n),
+    <v:Var> => PExpr::Var(v),
+    <s:Str> => PExpr::Str(s),
+    "(" <PAtom> ")",
+}
+
+PAtom: PExpr =  {
+    #[precedence(level="1")]
+    <PA>,
+    #[precedence(level="2")] #[assoc(side="right")]
+    <a:PAtom> "^" <b:PAtom> => PExpr::Exp(bx(a), bx(b)),
+    #[precedence(level="3")] #[assoc(side="left")]
+    <a:PAtom> "*" <b:PAtom> => PExpr::Mul(bx(a), bx(b)),
+    #[precedence(level="3")] #[assoc(side="left")]
+    <a:PAtom> "/" <b:PAtom> => PExpr::Div(bx(a), bx(b)),
+    #[precedence(level="4")] #[assoc(side="right")]
+    "-" <a:PAtom> => PExpr::Neg(bx(a)),
+    #[precedence(level="5")] #[assoc(side="left")]
+    <a:PAtom> "+" <b:PAtom> => PExpr::Add(bx(a), bx(b)),
+    #[precedence(level="5")] #[assoc(side="left")]
+    <a:PAtom> "-" <b:PAtom> => PExpr::Sub(bx(a), bx(b)),
 }
 
 Call: Expr = {
@@ -228,7 +263,7 @@ Ty: ExprType = {
 
 Var: String = <s:r#"[_a-zA-Z][_a-zA-Z0-9]*"#> => s.to_owned();
 
-Num: Expr = <s:r#"((\d+\.?\d*)|(\.\d+))"#> => Expr::Num(f32::from_str(s).unwrap());
+Num: f32 = <s:r#"((\d+\.?\d*)|(\.\d+))"#> => f32::from_str(s).unwrap();
 
 Str: String = <s:r#""(?:[^"\\]*(?:\\.)?)*""#> => s.strip_prefix('"').unwrap_or(s).strip_suffix('"').unwrap_or(s).to_string();
 
