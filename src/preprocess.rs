@@ -177,7 +177,6 @@ fn preprocess_one(
                         }
                     }
 
-                    // I won't lie, I have no idea why I need this lol
                     stmt_iter.next();
                     stmt_iter.next();
 
@@ -201,13 +200,39 @@ fn preprocess_one(
                 };
             }
             Preprocessor::EndFor => errs.push("Mismatched `#ENDFOR`".to_owned()),
+            Preprocessor::ForList(index, l) => {
+                let mut had_endfor = true;
+                for x in l {
+                    defs.insert(index.clone(), eval_pexpr(x, defs, errs));
+
+                    let mut iter = stmt_iter.clone();
+                    while let Some((stmt, new_defs)) = iter.next() {
+                        if let Statement::Preprocessor(prep) = stmt.clone()
+                            && matches!(prep, Preprocessor::EndFor)
+                        {
+                            had_endfor = false;
+                            break;
+                        } else {
+                            defs.extend(new_defs);
+                            preprocess_one(&stmt, &mut iter, defs, new, errs);
+                        }
+                    }
+                }
+
+                stmt_iter.next();
+                stmt_iter.next();
+
+                if had_endfor {
+                    errs.push("FOR without matching ENDFOR!".to_owned())
+                }
+            }
         }
     } else if let Statement::Styled { stmts, style } = stmt {
-        let (mut stmts, mut new_errs) = preprocess(&mut stmts.clone(), defs);
+        let (stmts, mut new_errs) = preprocess(&mut stmts.clone(), defs);
         errs.append(&mut new_errs);
         new.push((Statement::Styled { style: style.clone(), stmts }, defs.clone()));
     } else if let Statement::Folder(name, stmts) = stmt {
-        let (mut stmts, mut new_errs) = preprocess(&mut stmts.clone(), defs);
+        let (stmts, mut new_errs) = preprocess(&mut stmts.clone(), defs);
         errs.append(&mut new_errs);
         new.push((Statement::Folder(name.clone(), stmts), defs.clone()));
     } else {
@@ -242,5 +267,6 @@ fn eval_pexpr(e: &PExpr, defs: &HashMap<String, Def>, errs: &mut Vec<String>) ->
             }
         }
         PExpr::Str(s) => Def::Str(s.clone()),
+
     }
 }

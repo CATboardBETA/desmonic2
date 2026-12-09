@@ -1,9 +1,6 @@
-#FOR I TO 5;
+
+#DEFINE X1 7;
+#FOR I IN [1, 3, X1];
 y == I * x^2;
 #ENDFOR;
-
-folder "Lots of exponential funcs..." {
-    #FOR I FROM 7 TO 29;
-    y == 2 ^ (I * x);
-    #ENDFOR;
-}
+let c = I*X1;

@@ -41,7 +41,18 @@ Preprocessor: Preprocessor = {
     "ENDIF" => Preprocessor::EndIf,
     "FOR" <v:Var> "FROM" <l:PAtom> "TO" <r:PAtom> => Preprocessor::For(v, Some(l), r),
     "FOR" <v:Var> "TO" <r:PAtom> => Preprocessor::For(v, None, r),
+    "FOR" <v:Var> "IN" <l:PList> => Preprocessor::ForList(v, l),
     "ENDFOR" => Preprocessor::EndFor,
+};
+
+PList: Vec<PExpr> = {
+    "[" "]" => Vec::new(),
+    "[" <PListIn> ","? "]",
+};
+
+PListIn: Vec<PExpr> = {
+    <mut l:PListIn> "," <e:PAtom> => { l.push(e); l },
+    <e:PAtom> => vec![e]
 };
 
 

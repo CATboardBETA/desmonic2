@@ -186,6 +186,7 @@ pub enum Preprocessor {
     IfNDef(String),
     EndIf,
     For(String, Option<PExpr>, PExpr),
+    ForList(String, Vec<PExpr>),
     EndFor,
 }
 
