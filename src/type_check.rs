@@ -1,4 +1,5 @@
 use crate::parse::{Dot, Elif, Expr, Statement, SwitchCase};
+use crate::preprocess::Def;
 use std::collections::{HashMap, HashSet};
 use std::fmt::{Debug, Formatter};
 use std::mem::discriminant;
@@ -148,6 +149,7 @@ impl PartialEq for StructTy {
 
 pub fn check(
     ast: Expr,
+    defs: &HashMap<String, Def>,
     vars: &mut HashMap<String, ExprType>,
     funcs: &mut HashMap<String, (Vec<ExprType>, ExprType)>,
     errs: &mut Vec<String>,
@@ -156,7 +158,7 @@ pub fn check(
     match ast {
         Expr::Num(_) => Et::Num,
         Expr::Neg(a) => {
-            let a = check(*a, vars, funcs, errs);
+            let a = check(*a, defs, vars, funcs, errs);
             match a {
                 ExprType::Conflict => ExprType::Conflict,
                 ExprType::Num => ExprType::Num,
@@ -173,8 +175,8 @@ pub fn check(
             }
         }
         Expr::Add(a, b) => {
-            let a = check(*a, vars, funcs, errs);
-            let b = check(*b, vars, funcs, errs);
+            let a = check(*a, defs, vars, funcs, errs);
+            let b = check(*b, defs, vars, funcs, errs);
             if a == b && a == ExprType::Num {
                 ExprType::Num
             } else if a == ExprType::NumList || b == ExprType::NumList {
@@ -201,8 +203,8 @@ pub fn check(
             }
         }
         Expr::Sub(a, b) => {
-            let a = check(*a, vars, funcs, errs);
-            let b = check(*b, vars, funcs, errs);
+            let a = check(*a, defs, vars, funcs, errs);
+            let b = check(*b, defs, vars, funcs, errs);
             if a == b && a == ExprType::Num {
                 ExprType::Num
             } else if a == ExprType::NumList || b == ExprType::NumList {
@@ -229,8 +231,8 @@ pub fn check(
             }
         }
         Expr::Mul(a, b) => {
-            let a = check(*a, vars, funcs, errs);
-            let b = check(*b, vars, funcs, errs);
+            let a = check(*a, defs, vars, funcs, errs);
+            let b = check(*b, defs, vars, funcs, errs);
             if a == b && a == ExprType::Num {
                 ExprType::Num
             } else if a == ExprType::NumList || b == ExprType::NumList {
@@ -257,8 +259,8 @@ pub fn check(
             }
         }
         Expr::Div(a, b) => {
-            let a = check(*a, vars, funcs, errs);
-            let b = check(*b, vars, funcs, errs);
+            let a = check(*a, defs, vars, funcs, errs);
+            let b = check(*b, defs, vars, funcs, errs);
             if a == b && a == ExprType::Num {
                 ExprType::Num
             } else if a == ExprType::NumList || b == ExprType::NumList {
@@ -285,16 +287,41 @@ pub fn check(
             }
         }
         Expr::Exp(a, b) => {
-            let a = check(*a, vars, funcs, errs);
-            let b = check(*b, vars, funcs, errs);
+            let a = check(*a, defs, vars, funcs, errs);
+            let b = check(*b, defs, vars, funcs, errs);
             naction!(errs; if a == b { a } else { Et::Conflict }; a, b)
         }
-        Expr::Var(v) => match vars.get(&v) {
-            None => {
-                errs.push(format!("Variable {v} does not exist"));
+        Expr::Var(v) => match (vars.get(&v), defs.get(&v)) {
+            (None, None) => {
+                errs.push(format!("Variable `{v}` does not exist"));
                 Et::Conflict
             }
-            Some(v) => v.clone(),
+            (Some(v), None) => v.clone(),
+            (None, Some(d)) => match d {
+                Def::Err => {
+                    errs.push(format!(
+                        "Cannot use #DEFINE'd var `{v}` because it errored!"
+                    ));
+                    Et::Conflict
+                }
+                Def::Num(_) => Et::Num,
+                Def::Str(_) => {
+                    errs.push(format!(
+                        "Cannot use #DEFINE'd var `{v}` because it is a string!"
+                    ));
+                    Et::Conflict
+                }
+                Def::Deffed => {
+                    errs.push(format!(
+                        "Cannot use #DEFINE'd var `{v}` because it doesn't have a value!"
+                    ));
+                    Et::Conflict
+                }
+            },
+            (Some(_), Some(_)) => {
+                errs.push(format!("Cannot use var `{v}` because it has been defined in the preprocessor and regular expressions!"));
+                Et::Conflict
+            }
         },
         Expr::If {
             cmp: _,
@@ -302,14 +329,14 @@ pub fn check(
             elifs,
             elsee,
         } => {
-            let body = check(*body, vars, funcs, errs);
+            let body = check(*body, defs, vars, funcs, errs);
             let mut tys = vec![];
             for elif in elifs {
                 let Elif { cmp: _, body } = elif;
-                tys.push(check(*body, vars, funcs, errs));
+                tys.push(check(*body, defs, vars, funcs, errs));
             }
             if let Some(elsee) = elsee {
-                tys.push(check(*elsee, vars, funcs, errs));
+                tys.push(check(*elsee, defs, vars, funcs, errs));
             }
             tys.push(body.clone());
             if tys.array_windows().all(|[a, b]| {
@@ -326,7 +353,7 @@ pub fn check(
         Expr::List(a) => {
             let mut tys = vec![];
             for x in a {
-                tys.push(check(x, vars, funcs, errs))
+                tys.push(check(x, defs, vars, funcs, errs))
             }
             if tys
                 .array_windows()
@@ -393,8 +420,8 @@ pub fn check(
             }
         }
         Expr::Point(a, b) => {
-            let a = check(*a, vars, funcs, errs);
-            let b = check(*b, vars, funcs, errs);
+            let a = check(*a, defs, vars, funcs, errs);
+            let b = check(*b, defs, vars, funcs, errs);
             if a != b
                 || a == Et::Action
                 || b == Et::Action
@@ -416,9 +443,9 @@ pub fn check(
             }
         }
         Expr::Point3(a, b, c) => {
-            let a = check(*a, vars, funcs, errs);
-            let b = check(*b, vars, funcs, errs);
-            let c = check(*c, vars, funcs, errs);
+            let a = check(*a, defs, vars, funcs, errs);
+            let b = check(*b, defs, vars, funcs, errs);
+            let c = check(*c, defs, vars, funcs, errs);
             if (a != b && a != c && b != c)
                 || a == Et::Action
                 || b == Et::Action
@@ -451,7 +478,7 @@ pub fn check(
             });
             if params.len() == params_found.len() {
                 for (i, (par_found, par_real)) in params_found.into_iter().zip(params).enumerate() {
-                    let par_found = check(par_found, vars, funcs, errs);
+                    let par_found = check(par_found, defs, vars, funcs, errs);
                     if par_found != par_real {
                         errs.push(format!("Param {i} of function {name} should have type {par_real:?}, but has type {par_found:?}"));
                     }
@@ -469,7 +496,7 @@ pub fn check(
         Expr::For { iters, body } => {
             let mut vars2 = vars.clone();
             for (ident, over) in iters {
-                let over_ty = check(over, vars, funcs, errs);
+                let over_ty = check(over, defs, vars, funcs, errs);
                 let over_ty = match over_ty {
                     ExprType::Conflict => {
                         errs.push("Cannot iterate over a type conflict".to_string());
@@ -497,13 +524,13 @@ pub fn check(
                 let Statement::Def(n, e) = x else {
                     unreachable!()
                 };
-                let typed = check(e.clone(), &mut vars2, funcs, errs);
+                let typed = check(e.clone(), defs, &mut vars2, funcs, errs);
                 vars2.insert(n.clone(), typed);
             }
             let Statement::Expr(last) = last[0].clone() else {
                 unreachable!()
             };
-            match check(last, &mut vars2, funcs, errs) {
+            match check(last, defs, &mut vars2, funcs, errs) {
                 ExprType::Conflict => ExprType::Conflict,
                 ExprType::Num => ExprType::NumList,
                 ExprType::Action => ExprType::Conflict,
@@ -522,7 +549,7 @@ pub fn check(
             }
         }
         Expr::Abs(e) => {
-            let inner_ty = check(*e, vars, funcs, errs);
+            let inner_ty = check(*e, defs, vars, funcs, errs);
             match inner_ty {
                 ExprType::Conflict => ExprType::Conflict,
                 ExprType::Num => ExprType::Num,
@@ -614,7 +641,7 @@ pub fn check(
             let mut it = ExprType::Action;
             for act in acts {
                 if let Some(var_ty) = vars.get(&act.0).cloned() {
-                    let typed = check(act.1.clone(), vars, funcs, errs);
+                    let typed = check(act.1.clone(), defs, vars, funcs, errs);
                     if !(typed == ExprType::Num && var_ty == ExprType::NumList)
                         && !(typed == ExprType::NumList && var_ty == ExprType::Num)
                     {
@@ -636,8 +663,8 @@ pub fn check(
             it
         }
         Expr::ListR(a, b) => {
-            let a_ty = check(*a, vars, funcs, errs);
-            let b_ty = check(*b, vars, funcs, errs);
+            let a_ty = check(*a, defs, vars, funcs, errs);
+            let b_ty = check(*b, defs, vars, funcs, errs);
             if a_ty == ExprType::Num && b_ty == ExprType::Num {
                 ExprType::NumList
             } else {
@@ -646,7 +673,7 @@ pub fn check(
             }
         }
         Expr::Index(n, _) => {
-            let n_ty = check(*n, vars, funcs, errs);
+            let n_ty = check(*n, defs, vars, funcs, errs);
             match n_ty {
                 ExprType::Conflict => ExprType::Conflict,
                 ExprType::Num
@@ -666,14 +693,14 @@ pub fn check(
             }
         }
         Expr::Switch { on, cases } => {
-            let mut on_ty = check(*on, vars, funcs, errs);
+            let mut on_ty = check(*on, defs, vars, funcs, errs);
             let mut ret_ty: Option<ExprType> = None;
             for case in cases {
                 if let SwitchCase::Default { then } = case {
                     let Statement::Expr(then) = then.last().unwrap() else {
                         unreachable!()
                     };
-                    let case_ret_ty = check(then.clone(), vars, funcs, errs);
+                    let case_ret_ty = check(then.clone(), defs, vars, funcs, errs);
                     ret_ty = if ret_ty.is_none_or(|x| x == case_ret_ty) {
                         Some(case_ret_ty)
                     } else {
@@ -684,7 +711,7 @@ pub fn check(
                     let SwitchCase::Case { is, then } = case else {
                         unreachable!()
                     };
-                    let case_on_ty = check(is, vars, funcs, errs);
+                    let case_on_ty = check(is, defs, vars, funcs, errs);
                     on_ty = if on_ty == case_on_ty {
                         on_ty
                     } else {
@@ -697,7 +724,7 @@ pub fn check(
                         unreachable!()
                     };
                     // Surely this clone will be optimized away, right?
-                    let case_ret_ty = check(then.clone(), vars, funcs, errs);
+                    let case_ret_ty = check(then.clone(), defs, vars, funcs, errs);
                     ret_ty = if ret_ty.is_none_or(|x| x == case_ret_ty) {
                         Some(case_ret_ty)
                     } else {

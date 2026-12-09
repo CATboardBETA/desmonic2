@@ -21,8 +21,7 @@ pub struct DesmoExpr {
 }
 
 pub fn transpile_many(
-    stmts: Vec<Statement>,
-    prep_defs: &HashMap<String, Def>,
+    stmts: Vec<(Statement, HashMap<String, Def>)>,
     fn_name: Option<(
         &String,
         &Vec<(String, ExprType)>,
@@ -33,10 +32,10 @@ pub fn transpile_many(
 ) -> Vec<DesmoExpr> {
     let mut exprs = vec![];
     let mut id = init_id;
-    for stmt in stmts {
+    for (stmt, prep_defs) in stmts {
         match stmt {
             Statement::Expr(e) => {
-                let e = tr(&e, prep_defs, fn_name, &mut exprs, &mut (id, fold_id));
+                let e = tr((&e, &prep_defs), fn_name, &mut exprs, &mut (id, fold_id));
                 exprs.push(DesmoExpr {
                     id,
                     folder_id: fold_id,
@@ -74,13 +73,13 @@ pub fn transpile_many(
                             field.1.clone(),
                         )
                     });
-                    tr(&e, prep_defs, fn_name, &mut exprs, &mut (id, fold_id));
+                    tr((&e, &prep_defs), fn_name, &mut exprs, &mut (id, fold_id));
                     id += 1
                 } else {
                     let val = format!(
                         "{}={}",
                         n,
-                        tr(&e, prep_defs, fn_name, &mut exprs, &mut (id, fold_id))
+                        tr((&e, &prep_defs), fn_name, &mut exprs, &mut (id, fold_id))
                     );
                     exprs.push(DesmoExpr {
                         id,
@@ -143,13 +142,20 @@ pub fn transpile_many(
                     ),
                 ));
                 exprs.append(
-                    &mut transpile_many(body.into(), prep_defs, fn_name2, id, Some(f_id))
-                        .into_iter()
-                        .map(|mut e| {
-                            e.other = other.clone();
-                            e
-                        })
-                        .collect(),
+                    &mut transpile_many(
+                        body.iter()
+                            .map(|x| (x.clone(), prep_defs.clone()))
+                            .collect::<Vec<_>>(),
+                        fn_name2,
+                        id,
+                        Some(f_id),
+                    )
+                    .into_iter()
+                    .map(|mut e| {
+                        e.other = other.clone();
+                        e
+                    })
+                    .collect(),
                 );
                 id += 1;
                 let Statement::Expr(e) = last else {
@@ -179,7 +185,7 @@ pub fn transpile_many(
                     };
                     format!("{first}{rest}")
                 };
-                let val = tr(e, prep_defs, fn_name2, &mut exprs, &mut (id, fold_id));
+                let val = tr((e, &prep_defs), fn_name2, &mut exprs, &mut (id, fold_id));
                 exprs.push(DesmoExpr {
                     id,
                     folder_id: Some(f_id),
@@ -190,7 +196,7 @@ pub fn transpile_many(
             }
             Statement::Styled { stmts, style } => {
                 let re = regex!(r#"##[_a-zA-Z][_a-zA-Z0-9]*##"#);
-                let new = transpile_many(stmts, prep_defs, fn_name, id, fold_id);
+                let new = transpile_many(stmts, fn_name, id, fold_id);
                 let len = new.len();
                 exprs.extend(new.into_iter().map(|mut x| {
                     // pretty sure this only works for one level of nesting but whatever
@@ -247,9 +253,9 @@ pub fn transpile_many(
                 id += len as i32;
             }
             Statement::Implicit(ref lhs, cmp, ref rhs) => {
-                let lhs = tr(lhs, prep_defs, fn_name, &mut exprs, &mut (id, fold_id));
+                let lhs = tr((lhs, &prep_defs), fn_name, &mut exprs, &mut (id, fold_id));
 
-                let rhs = tr(rhs, prep_defs, fn_name, &mut exprs, &mut (id, fold_id));
+                let rhs = tr((rhs, &prep_defs), fn_name, &mut exprs, &mut (id, fold_id));
                 exprs.push(DesmoExpr {
                     id,
                     folder_id: fold_id,
@@ -265,9 +271,9 @@ pub fn transpile_many(
             Statement::Ticker(acts, ms) => {
                 let content = format!(
                     "\\ticker {} {}",
-                    tr(&ms, prep_defs, fn_name, &mut exprs, &mut (id, fold_id)),
+                    tr((&ms, &prep_defs), fn_name, &mut exprs, &mut (id, fold_id)),
                     acts.iter()
-                        .map(|x| tr(x, prep_defs, fn_name, &mut exprs, &mut (id, fold_id)))
+                        .map(|x| tr((x, &prep_defs), fn_name, &mut exprs, &mut (id, fold_id)))
                         .collect::<Vec<_>>()
                         .join(",")
                 );
@@ -297,7 +303,7 @@ pub fn transpile_many(
                 id += 1;
                 let mut other = hm();
                 other.insert("hidden".to_string(), Value::Bool(true));
-                exprs.extend(transpile_many(stmts, prep_defs, fn_name, id, Some(f_id)))
+                exprs.extend(transpile_many(stmts, fn_name, id, Some(f_id)))
             }
             Statement::Preprocessor(_) => {
                 unreachable!("Preprocessor call not eliminated in preprocess pass!")
@@ -308,8 +314,7 @@ pub fn transpile_many(
 }
 
 fn tr(
-    e: &Expr,
-    prep_defs: &HashMap<String, Def>,
+    e: (&Expr, &HashMap<String, Def>),
     fn_name: Option<(
         &String,
         &Vec<(String, ExprType)>,
@@ -318,54 +323,65 @@ fn tr(
     exprs: &mut Vec<DesmoExpr>,
     ids: &mut (i32, Option<i32>),
 ) -> String {
+    let (e, prep_defs) = e;
     match e {
         Expr::Num(n) => n.to_string(),
-        Expr::Neg(x) => format!("-{}", tr(x, prep_defs, fn_name, exprs, ids)),
+        Expr::Neg(x) => format!("-{}", tr((x, prep_defs), fn_name, exprs, ids)),
         Expr::Add(a, b) => format!(
             "{}+{}",
-            tr(a, prep_defs, fn_name, exprs, ids),
-            tr(b, prep_defs, fn_name, exprs, ids)
+            tr((a, prep_defs), fn_name, exprs, ids),
+            tr((b, prep_defs), fn_name, exprs, ids)
         ),
         Expr::Sub(a, b) => format!(
             "{}-{}",
-            tr(a, prep_defs, fn_name, exprs, ids),
-            tr(b, prep_defs, fn_name, exprs, ids)
+            tr((a, prep_defs), fn_name, exprs, ids),
+            tr((b, prep_defs), fn_name, exprs, ids)
         ),
         Expr::Mul(a, b) => format!(
             "\\left({}\\right)\\left({}\\right)",
-            tr(a, prep_defs, fn_name, exprs, ids),
-            tr(b, prep_defs, fn_name, exprs, ids)
+            tr((a, prep_defs), fn_name, exprs, ids),
+            tr((b, prep_defs), fn_name, exprs, ids)
         ),
         Expr::Div(n, d) => format!(
             "\\frac{{{}}}{{{}}}",
-            tr(n, prep_defs, fn_name, exprs, ids),
-            tr(d, prep_defs, fn_name, exprs, ids)
+            tr((n, prep_defs), fn_name, exprs, ids),
+            tr((d, prep_defs), fn_name, exprs, ids)
         ),
         Expr::Exp(b, e) => format!(
             "\\left({}\\right)^{{{}}}",
-            tr(b, prep_defs, fn_name, exprs, ids),
-            tr(e, prep_defs, fn_name, exprs, ids)
+            tr((b, prep_defs), fn_name, exprs, ids),
+            tr((e, prep_defs), fn_name, exprs, ids)
         ),
         Expr::Var(s) => {
             // Special casing for dt (ticker delta time)
             if s != "dt" && s != "width" && s != "height" {
-                let replaced = s.replace('_', "");
-                let replaced = if let Some((fn_name, params, rename_only)) = fn_name
-                    && rename_only.clone().is_none_or(|x| x.contains_key(s))
-                    && !params.iter().find(|(n, _)| n == s).is_some()
-                {
-                    format!("{fn_name}{replaced}")
+                if prep_defs.contains_key(s) {
+                    let v = prep_defs.get(s).unwrap();
+                    match v {
+                        Def::Err => "-1".to_owned(),
+                        Def::Str(_) => "0".to_owned(),
+                        Def::Num(n) => n.to_string(),
+                        Def::Deffed => "1".to_owned(),
+                    }
                 } else {
-                    replaced
-                };
-                let (first, rest) = replaced.split_at(1);
-                let rest = if rest.is_empty() {
-                    String::new()
-                } else {
-                    format!("_{{{rest}}}")
-                };
+                    let replaced = s.replace('_', "");
+                    let replaced = if let Some((fn_name, params, rename_only)) = fn_name
+                        && rename_only.clone().is_none_or(|x| x.contains_key(s))
+                        && !params.iter().find(|(n, _)| n == s).is_some()
+                    {
+                        format!("{fn_name}{replaced}")
+                    } else {
+                        replaced
+                    };
+                    let (first, rest) = replaced.split_at(1);
+                    let rest = if rest.is_empty() {
+                        String::new()
+                    } else {
+                        format!("_{{{rest}}}")
+                    };
 
-                format!("{first}{rest}")
+                    format!("{first}{rest}")
+                }
             } else {
                 format!("\\operatorname{{{s}}}")
             }
@@ -381,15 +397,15 @@ fn tr(
                              ids: &mut (i32, Option<i32>)|
              -> String {
                 let rhs = if let Some((c2, rhs)) = rhs {
-                    format!("{}{}", c2, tr(rhs, prep_defs, fn_name, exprs, ids))
+                    format!("{}{}", c2, tr((rhs, prep_defs), fn_name, exprs, ids))
                 } else {
                     String::new()
                 };
                 format!(
                     "{}{}{}{}",
-                    tr(lhs, prep_defs, fn_name, exprs, ids),
+                    tr((lhs, prep_defs), fn_name, exprs, ids),
                     c1,
-                    tr(mhs, prep_defs, fn_name, exprs, ids),
+                    tr((mhs, prep_defs), fn_name, exprs, ids),
                     rhs
                 )
             };
@@ -399,18 +415,18 @@ fn tr(
                     format!(
                         ",{}:{}",
                         cmp_match(&el.cmp, exprs, ids),
-                        tr(&el.body, prep_defs, fn_name, exprs, ids)
+                        tr((&el.body, prep_defs), fn_name, exprs, ids)
                     )
                 })
                 .collect::<Vec<_>>()
                 .join("");
             let elsee = elsee.as_ref().map_or_else(String::new, |body| {
-                format!(",{}", tr(body, prep_defs, fn_name, exprs, ids))
+                format!(",{}", tr((body, prep_defs), fn_name, exprs, ids))
             });
             format!(
                 "\\left\\{{{}:{}{}{}\\right\\}}",
                 cmp_match(cmp, exprs, ids),
-                tr(body, prep_defs, fn_name, exprs, ids),
+                tr((body, prep_defs), fn_name, exprs, ids),
                 elifs,
                 elsee
             )
@@ -418,7 +434,7 @@ fn tr(
         Expr::List(l) => {
             let inner = l
                 .iter()
-                .map(|x| tr(x, prep_defs, fn_name, exprs, ids))
+                .map(|x| tr((x, prep_defs), fn_name, exprs, ids))
                 .collect::<Vec<_>>()
                 .join(",");
             format!("\\left[{inner}\\right]")
@@ -426,22 +442,22 @@ fn tr(
         Expr::Point(x, y) => {
             format!(
                 "\\left({},{}\\right)",
-                tr(x, prep_defs, fn_name, exprs, ids),
-                tr(y, prep_defs, fn_name, exprs, ids)
+                tr((x, prep_defs), fn_name, exprs, ids),
+                tr((y, prep_defs), fn_name, exprs, ids)
             )
         }
         Expr::Point3(x, y, z) => {
             format!(
                 "\\left({},{},{}\\right)",
-                tr(x, prep_defs, fn_name, exprs, ids),
-                tr(y, prep_defs, fn_name, exprs, ids),
-                tr(z, prep_defs, fn_name, exprs, ids)
+                tr((x, prep_defs), fn_name, exprs, ids),
+                tr((y, prep_defs), fn_name, exprs, ids),
+                tr((z, prep_defs), fn_name, exprs, ids)
             )
         }
         Expr::Call(name, params_og) => {
             let params = params_og
                 .iter()
-                .map(|x| tr(x, prep_defs, fn_name, exprs, ids))
+                .map(|x| tr((x, prep_defs), fn_name, exprs, ids))
                 .collect::<Vec<_>>()
                 .join(",");
             if !BUILTIN_FUNCS.contains_key(name) {
@@ -457,8 +473,8 @@ fn tr(
                     format!(
                         "\\operatorname{{{}}}_{{{}}}\\left({}\\right)",
                         name,
-                        tr(&params_og[0], prep_defs, fn_name, exprs, ids),
-                        tr(&params_og[1], prep_defs, fn_name, exprs, ids)
+                        tr((&params_og[0], prep_defs), fn_name, exprs, ids),
+                        tr((&params_og[1], prep_defs), fn_name, exprs, ids)
                     )
                 }
             }
@@ -466,7 +482,7 @@ fn tr(
         Expr::For { iters, body } => {
             let iters = iters
                 .iter()
-                .map(|(i, o)| format!("{}={}", i, tr(o, prep_defs, fn_name, exprs, ids)))
+                .map(|(i, o)| format!("{}={}", i, tr((o, prep_defs), fn_name, exprs, ids)))
                 .collect::<Vec<_>>()
                 .join(",");
             let Some((last, rest)) = body.split_last() else {
@@ -517,7 +533,7 @@ fn tr(
                         FOR_ID.load(Ordering::Relaxed),
                         n
                     ));
-                    let content = format!("{}={}", n, tr(e, prep_defs, fn_name, exprs, ids));
+                    let content = format!("{}={}", n, tr((e, prep_defs), fn_name, exprs, ids));
                     ids.0 += 1;
                     let mut other = hm();
                     other.insert("hidden".to_string(), Value::String("true".to_string()));
@@ -533,11 +549,11 @@ fn tr(
             FOR_ID.fetch_add(1, Ordering::Relaxed);
             format!(
                 "\\left({}\\operatorname{{for}}{}\\right)",
-                tr(last, prep_defs, Some(fn_name2), exprs, ids),
+                tr((last, prep_defs), Some(fn_name2), exprs, ids),
                 iters
             )
         }
-        Expr::Abs(e) => format!("\\left|{}\\right|", tr(e, prep_defs, fn_name, exprs, ids)),
+        Expr::Abs(e) => format!("\\left|{}\\right|", tr((e, prep_defs), fn_name, exprs, ids)),
         Expr::Dot(Dot {
             struct_storage,
             x,
@@ -569,7 +585,7 @@ fn tr(
             let mut args = vec![];
             let i = STRUCT_ID.fetch_add(1, Ordering::Relaxed);
             for (n, v) in fields.iter() {
-                let v = tr(v, prep_defs, fn_name, exprs, ids);
+                let v = tr((v, prep_defs), fn_name, exprs, ids);
                 let new = ident_ify(&ccase!(camel, format!("{s_name}{i}_{n}")));
                 args.push(new.clone());
 
@@ -590,39 +606,39 @@ fn tr(
                     todo!()
                 } else {
                     let n = ident_ify(n);
-                    let expr = tr(expr, prep_defs, fn_name, exprs, ids);
+                    let expr = tr((expr, prep_defs), fn_name, exprs, ids);
                     format!("{n}\\to {expr}")
                 }
             })
             .collect::<Vec<_>>()
             .join(","),
         Expr::ListR(a, b) => {
-            let a = tr(a, prep_defs, fn_name, exprs, ids);
-            let b = tr(b, prep_defs, fn_name, exprs, ids);
+            let a = tr((a, prep_defs), fn_name, exprs, ids);
+            let b = tr((b, prep_defs), fn_name, exprs, ids);
             format!("\\left[{a}...{b}\\right]")
         }
         Expr::Index(n, l) => {
-            let n = tr(n, prep_defs, fn_name, exprs, ids);
+            let n = tr((n, prep_defs), fn_name, exprs, ids);
             let l = match l {
                 Index::List(ls) => ls
                     .iter()
-                    .map(|l| tr(l, prep_defs, fn_name, exprs, ids))
+                    .map(|l| tr((l, prep_defs), fn_name, exprs, ids))
                     .collect::<Vec<_>>()
                     .join(" "),
                 Index::Range(l1, l2) => format!(
                     "{}...{}",
-                    tr(l1, prep_defs, fn_name, exprs, ids),
-                    tr(l2, prep_defs, fn_name, exprs, ids)
+                    tr((l1, prep_defs), fn_name, exprs, ids),
+                    tr((l2, prep_defs), fn_name, exprs, ids)
                 ),
             };
             format!("{n}\\left[{l}\\right]")
         }
         Expr::Switch { on, cases } => {
-            let on = tr(on, prep_defs, fn_name, exprs, ids);
+            let on = tr((on, prep_defs), fn_name, exprs, ids);
             let gen_cmp = |against: &SwitchCase| -> String {
                 match against {
                     SwitchCase::Case { is, then } => {
-                        let case = tr(is, prep_defs, fn_name, exprs, ids);
+                        let case = tr((is, prep_defs), fn_name, exprs, ids);
                         let Some((Statement::Expr(then_val), then_rest)) = then.split_last() else {
                             unreachable!()
                         };
@@ -673,7 +689,7 @@ fn tr(
                                     n
                                 ));
                                 let content =
-                                    format!("{}={}", n, tr(e, prep_defs, fn_name, exprs, ids));
+                                    format!("{}={}", n, tr((e, prep_defs), fn_name, exprs, ids));
                                 ids.0 += 1;
                                 let mut other = hm();
                                 other.insert(
@@ -689,7 +705,7 @@ fn tr(
                             })
                             .collect::<Vec<_>>();
                         exprs.append(&mut additional);
-                        let then = tr(then_val, prep_defs, Some(fn_name2), exprs, ids);
+                        let then = tr((then_val, prep_defs), Some(fn_name2), exprs, ids);
                         format!("{on}={case}:{then}")
                     }
                     SwitchCase::Default { then } => {
@@ -744,7 +760,7 @@ fn tr(
                                     n
                                 ));
                                 let content =
-                                    format!("{}={}", n, tr(e, prep_defs, fn_name, exprs, ids));
+                                    format!("{}={}", n, tr((e, prep_defs), fn_name, exprs, ids));
                                 ids.0 += 1;
                                 let mut other = hm();
                                 other.insert(
@@ -760,7 +776,7 @@ fn tr(
                             })
                             .collect::<Vec<_>>();
                         exprs.append(&mut additional);
-                        tr(then_val, prep_defs, Some(fn_name2), exprs, ids)
+                        tr((then_val, prep_defs), Some(fn_name2), exprs, ids)
                     }
                 }
             };

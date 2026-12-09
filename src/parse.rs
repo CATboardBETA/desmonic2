@@ -1,5 +1,6 @@
 #![allow(dead_code)]
 
+use crate::preprocess::Def;
 use crate::type_check::{ExprType, StructTy};
 use lalrpop_util::lalrpop_mod;
 use std::collections::HashMap;
@@ -166,14 +167,14 @@ pub enum Statement {
         body: Vec<Statement>,
     },
     Styled {
-        stmts: Vec<Statement>,
+        stmts: Vec<(Statement, HashMap<String, Def>)>,
         style: HashMap<Vec<String>, String>,
     },
     Implicit(Expr, ComparisonOp, Expr),
     Struct(String, HashMap<String, ExprType>),
     Ticker(Vec<Expr>, Expr),
     Note(String),
-    Folder(String, Vec<Statement>),
+    Folder(String, Vec<(Statement, HashMap<String, Def>)>),
     Preprocessor(Preprocessor),
 }
 
@@ -184,6 +185,8 @@ pub enum Preprocessor {
     IfDef(String),
     IfNDef(String),
     EndIf,
+    For(String, Option<PExpr>, PExpr),
+    EndFor,
 }
 
 #[derive(Debug, PartialEq, Clone)]

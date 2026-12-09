@@ -2,7 +2,6 @@ use crate::parse::Preprocessor;
 use crate::parse::{PExpr, Statement};
 use std::collections::HashMap;
 use std::ops::{Add, Div, Mul, Neg, Sub};
-use std::slice;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Def {
@@ -80,25 +79,28 @@ impl Div for Def {
     }
 }
 
-pub fn preprocess(stmts: &[Statement]) -> (Vec<Statement>, HashMap<String, Def>, Vec<String>) {
+pub fn preprocess(
+    stmts: &mut [(Statement, HashMap<String, Def>)],
+    init_defs: &mut HashMap<String, Def>,
+) -> (Vec<(Statement, HashMap<String, Def>)>, Vec<String>) {
     let mut new = Vec::new();
-    let mut defs = HashMap::new();
     let mut errs = Vec::new();
 
-    let mut stmt_iter = stmts.iter();
+    let mut stmt_iter = stmts.iter().cloned();
 
-    while let Some(stmt) = stmt_iter.next() {
-        preprocess_one(stmt, &mut stmt_iter, &mut new, &mut defs, &mut errs);
+    while let Some((stmt, ref mut defs)) = stmt_iter.next() {
+        preprocess_one(&stmt, &mut stmt_iter, init_defs, &mut new, &mut errs);
+        *defs = init_defs.clone();
     }
 
-    (new, defs, errs)
+    (new, errs)
 }
 
 fn preprocess_one(
     stmt: &Statement,
-    stmt_iter: &mut slice::Iter<Statement>,
-    new: &mut Vec<Statement>,
+    stmt_iter: &mut (impl Iterator<Item = (Statement, HashMap<String, Def>)> + Clone),
     defs: &mut HashMap<String, Def>,
+    new: &mut Vec<(Statement, HashMap<String, Def>)>,
     errs: &mut Vec<String>,
 ) {
     if let Statement::Preprocessor(prep) = stmt {
@@ -116,18 +118,15 @@ fn preprocess_one(
             Preprocessor::IfDef(v) => {
                 let mut had_endif = true;
                 let deffed = defs.get(v).is_some();
-                for stmt in stmt_iter.by_ref() {
-                    if let Statement::Preprocessor(prep) = stmt
+                while let Some((stmt, new_defs)) = stmt_iter.by_ref().next() {
+                    if let Statement::Preprocessor(prep) = stmt.clone()
                         && matches!(prep, Preprocessor::EndIf)
                     {
                         had_endif = false;
                         break;
                     } else if deffed {
-                        let (mut new_exprs, new_defs, mut new_errs) =
-                            preprocess(slice::from_ref(stmt));
-                        new.append(&mut new_exprs);
                         defs.extend(new_defs);
-                        errs.append(&mut new_errs)
+                        preprocess_one(&stmt, stmt_iter, defs, new, errs);
                     }
                 }
                 if had_endif {
@@ -137,28 +136,74 @@ fn preprocess_one(
             Preprocessor::IfNDef(v) => {
                 let mut had_endif = true;
                 let deffed = defs.get(v).is_some();
-                for stmt in stmt_iter.by_ref() {
-                    if let Statement::Preprocessor(prep) = stmt
+                while let Some((stmt, new_defs)) = stmt_iter.by_ref().next() {
+                    if let Statement::Preprocessor(prep) = stmt.clone()
                         && matches!(prep, Preprocessor::EndIf)
                     {
                         had_endif = false;
                         break;
                     } else if !deffed {
-                        let (mut new_exprs, new_defs, mut new_errs) =
-                            preprocess(slice::from_ref(stmt));
-                        new.append(&mut new_exprs);
                         defs.extend(new_defs);
-                        errs.append(&mut new_errs)
+                        preprocess_one(&stmt, stmt_iter, defs, new, errs);
                     }
                 }
                 if had_endif {
-                    errs.push("IFDEF without matching ENDIF!".to_owned())
+                    errs.push("IFNDEF without matching ENDIF!".to_owned())
                 }
             }
             Preprocessor::EndIf => errs.push("Mismatched `#ENDIF`".to_owned()),
+            Preprocessor::For(index, from, to) => {
+                if let Def::Num(from) =
+                    eval_pexpr(from.as_ref().unwrap_or(&PExpr::Num(0.)), defs, errs)
+                    && let Def::Num(to) = eval_pexpr(to, defs, errs)
+                {
+                    let from = from.round() as usize;
+                    let to = to.round() as usize;
+
+                    let mut had_endfor = true;
+                    let mut stmt_count = 0;
+                    for i in from..to {
+                        defs.insert(index.clone(), Def::Num(i as f32));
+                        let iter = stmt_iter.clone();
+                        for (stmt, new_defs) in iter {
+                            if let Statement::Preprocessor(prep) = stmt.clone()
+                                && matches!(prep, Preprocessor::EndFor)
+                            {
+                                had_endfor = false;
+                                break;
+                            } else {
+                                defs.extend(new_defs);
+                                preprocess_one(&stmt, stmt_iter, defs, new, errs);
+                            }
+                            stmt_count += 1;
+                        }
+                    }
+                    for _ in 0..stmt_count {
+                        stmt_iter.next();
+                    }
+                    if had_endfor {
+                        errs.push("FOR without matching ENDFOR!".to_owned())
+                    }
+                } else {
+                    errs.push("FOR must have integral bounds".to_owned());
+                    let mut had_endfor = true;
+                    for (stmt, _new_defs) in stmt_iter.by_ref() {
+                        if let Statement::Preprocessor(prep) = stmt
+                            && matches!(prep, Preprocessor::EndFor)
+                        {
+                            had_endfor = false;
+                            break;
+                        }
+                    }
+                    if had_endfor {
+                        errs.push("FOR without matching ENDFOR!".to_owned())
+                    }
+                };
+            }
+            Preprocessor::EndFor => errs.push("Mismatched `#ENDFOR`".to_owned()),
         }
     } else {
-        new.push(stmt.clone());
+        new.push((stmt.clone(), defs.clone()));
     }
 }
 

@@ -39,11 +39,14 @@ Preprocessor: Preprocessor = {
     "IFNDEF" <v:Var> => Preprocessor::IfNDef(v),
     "UNDEF" <v:Var> => Preprocessor::Undef(v),
     "ENDIF" => Preprocessor::EndIf,
+    "FOR" <v:Var> "FROM" <l:PAtom> "TO" <r:PAtom> => Preprocessor::For(v, Some(l), r),
+    "FOR" <v:Var> "TO" <r:PAtom> => Preprocessor::For(v, None, r),
+    "ENDFOR" => Preprocessor::EndFor,
 };
 
 
 Folder: Statement = {
-    "folder" <n:Str> "{" <ss:Stmt*> "}" => Statement::Folder(n, ss)
+    "folder" <n:Str> "{" <ss:Stmt*> "}" => Statement::Folder(n, ss.into_iter().map(|x| (x, HashMap::new())).collect())
 };
 
 
@@ -53,7 +56,7 @@ ActionIn: Vec<(String, Expr)> = {
 };
 
 Styled: Statement = {
-    "style" "{" <ss:Stmt*> "}" "as" <l:StyleList> => Statement::Styled { stmts: ss, style: l }
+    "style" "{" <ss:Stmt*> "}" "as" <l:StyleList> => Statement::Styled { stmts: ss.into_iter().map(|x| (x, HashMap::new())).collect(), style: l }
 };
 
 StyleList: HashMap<Vec<String>, String> = {

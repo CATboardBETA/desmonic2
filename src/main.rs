@@ -1,5 +1,6 @@
 #![allow(clippy::type_complexity)]
 use crate::parse::Statement;
+use crate::preprocess::Def;
 use crate::transpile::{STRUCT_ID, transpile_many};
 use crate::type_check::{ExprType, STRUCTS, StructStorage, StructTy};
 use clap::{Parser, Subcommand, builder::Styles};
@@ -66,7 +67,13 @@ fn main() {
     if let Commands::Build { input, .. } = cli.command {
         let file_str = fs::read_to_string(input).expect("Failed to read input file.");
         let (ast, tick_ast) = parse::gen_ast(&file_str).unwrap();
-        let (mut ast, defs, mut errs) = preprocess::preprocess(&ast);
+        let (mut ast, mut errs) = preprocess::preprocess(
+            &mut ast
+                .into_iter()
+                .map(|x| (x, HashMap::new()))
+                .collect::<Vec<_>>(),
+            &mut HashMap::new(),
+        );
         let mut vars = HashMap::new();
         vars.insert("width".to_owned(), ExprType::Num);
         vars.insert("height".to_owned(), ExprType::Num);
@@ -76,10 +83,13 @@ fn main() {
             .map(|(k, (v1, v2, _))| (k, (v1, v2)))
             .collect();
         if let Some(tick_ast) = tick_ast {
-            ast.push(tick_ast)
+            ast.push((
+                tick_ast,
+                ast.last().map(|x| x.1.clone()).unwrap_or_else(HashMap::new),
+            ))
         }
         type_check(&mut ast, &mut vars, &mut funcs, &mut errs);
-        let transpiled = transpile_many(ast, &defs, None, 0, None);
+        let transpiled = transpile_many(ast, None, 0, None);
 
         if !errs.is_empty() {
             eprintln!("\nErrors:");
@@ -95,18 +105,18 @@ fn main() {
 }
 
 fn type_check(
-    stmts: &mut [Statement],
+    stmts: &mut [(Statement, HashMap<String, Def>)],
     vars: &mut HashMap<String, ExprType>,
     funcs: &mut HashMap<String, (Vec<ExprType>, ExprType)>,
     errs: &mut Vec<String>,
 ) {
-    for stmt in stmts.iter_mut() {
+    for (stmt, defs) in stmts.iter_mut() {
         match stmt {
             Statement::Expr(e) => {
-                type_check::check(e.clone(), vars, funcs, errs);
+                type_check::check(e.clone(), defs, vars, funcs, errs);
             }
             Statement::Def(n, e) => {
-                let mut typed = type_check::check(e.clone(), vars, funcs, errs);
+                let mut typed = type_check::check(e.clone(), defs, vars, funcs, errs);
                 if let ExprType::Struct(StructTy {
                     name,
                     index: _,
@@ -185,13 +195,13 @@ fn type_check(
                     let Statement::Def(n, e) = x else {
                         unreachable!()
                     };
-                    let typed = type_check::check(e.clone(), &mut locals, funcs, errs);
+                    let typed = type_check::check(e.clone(), defs, &mut locals, funcs, errs);
                     locals.insert(n.clone(), typed);
                 }
                 let Statement::Expr(last) = last[0].clone() else {
                     unreachable!()
                 };
-                let typed = type_check::check(last, &mut locals, funcs, errs);
+                let typed = type_check::check(last, defs, &mut locals, funcs, errs);
                 funcs.insert(
                     name.clone(),
                     (params.iter().map(|x| x.1.clone()).collect(), typed),
@@ -250,15 +260,17 @@ fn type_check(
                     .collect::<Vec<_>>();
             }
             Statement::Styled { stmts, .. } => {
-                type_check(stmts, vars, funcs, errs);
+                let (mut stmts, mut new_errs) = preprocess::preprocess(stmts, defs);
+                errs.append(&mut new_errs);
+                type_check(&mut stmts, vars, funcs, errs);
             }
             Statement::Implicit(e1, _cmp, e2) => {
                 use ExprType::{Num, NumList};
                 let mut vars = vars.clone();
                 vars.insert("x".to_string(), Num);
                 vars.insert("y".to_string(), Num);
-                let e1 = type_check::check(e1.clone(), &mut vars, funcs, errs);
-                let e2 = type_check::check(e2.clone(), &mut vars, funcs, errs);
+                let e1 = type_check::check(e1.clone(), defs, &mut vars, funcs, errs);
+                let e2 = type_check::check(e2.clone(), defs, &mut vars, funcs, errs);
                 if e1 != e2 {
                     errs.push("Implicit should have equivalent types on each side".to_string());
                 }
@@ -272,9 +284,9 @@ fn type_check(
             }
             Statement::Ticker(acts, ms) => {
                 for act in acts {
-                    type_check::check(act.clone(), vars, funcs, errs);
+                    type_check::check(act.clone(), defs, vars, funcs, errs);
                 }
-                let ms_ty = type_check::check(ms.clone(), vars, funcs, errs);
+                let ms_ty = type_check::check(ms.clone(), defs, vars, funcs, errs);
                 if ms_ty != ExprType::Num {
                     errs.push(format!(
                         "Ticker interval must be of type `Num`, got `{ms_ty:?}`"
@@ -286,7 +298,9 @@ fn type_check(
             }
 
             Statement::Folder(_, stmts) => {
-                type_check(stmts, vars, funcs, errs);
+                let (mut stmts, mut new_errs) = preprocess::preprocess(stmts, defs);
+                errs.append(&mut new_errs);
+                type_check(&mut stmts, vars, funcs, errs);
             }
 
             Statement::Preprocessor(_) => {
