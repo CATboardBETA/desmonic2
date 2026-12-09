@@ -1,5 +1,9 @@
 #FOR I TO 5;
-y == I * x;
+y == I * x^2;
 #ENDFOR;
 
-y == x ^ (2 * I);
+folder "Lots of exponential funcs..." {
+    #FOR I FROM 7 TO 29;
+    y == 2 ^ (I * x);
+    #ENDFOR;
+}

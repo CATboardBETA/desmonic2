@@ -67,7 +67,6 @@ fn main() {
     if let Commands::Build { input, .. } = cli.command {
         let file_str = fs::read_to_string(input).expect("Failed to read input file.");
         let (ast, tick_ast) = parse::gen_ast(&file_str).unwrap();
-
         let (mut ast, mut errs) = preprocess::preprocess(
             &mut ast
                 .into_iter()

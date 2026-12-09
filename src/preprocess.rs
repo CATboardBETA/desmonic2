@@ -164,7 +164,7 @@ fn preprocess_one(
                     for i in from..to {
                         defs.insert(index.clone(), Def::Num(i as f32));
                         let mut iter = stmt_iter.clone();
-                        while let  Some((stmt, new_defs)) = iter.next() {
+                        while let Some((stmt, new_defs)) = iter.next() {
                             if let Statement::Preprocessor(prep) = stmt.clone()
                                 && matches!(prep, Preprocessor::EndFor)
                             {
@@ -202,6 +202,14 @@ fn preprocess_one(
             }
             Preprocessor::EndFor => errs.push("Mismatched `#ENDFOR`".to_owned()),
         }
+    } else if let Statement::Styled { stmts, style } = stmt {
+        let (mut stmts, mut new_errs) = preprocess(&mut stmts.clone(), defs);
+        errs.append(&mut new_errs);
+        new.push((Statement::Styled { style: style.clone(), stmts }, defs.clone()));
+    } else if let Statement::Folder(name, stmts) = stmt {
+        let (mut stmts, mut new_errs) = preprocess(&mut stmts.clone(), defs);
+        errs.append(&mut new_errs);
+        new.push((Statement::Folder(name.clone(), stmts), defs.clone()));
     } else {
         new.push((stmt.clone(), defs.clone()));
     }
