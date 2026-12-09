@@ -1,3 +1,5 @@
-#FOR I TO 10;
-x == I;
+#FOR I TO 5;
+y == I * x;
 #ENDFOR;
+
+y == x ^ (2 * I);

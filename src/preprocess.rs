@@ -161,11 +161,10 @@ fn preprocess_one(
                     let to = to.round() as usize;
 
                     let mut had_endfor = true;
-                    let mut stmt_count = 0;
                     for i in from..to {
                         defs.insert(index.clone(), Def::Num(i as f32));
-                        let iter = stmt_iter.clone();
-                        for (stmt, new_defs) in iter {
+                        let mut iter = stmt_iter.clone();
+                        while let  Some((stmt, new_defs)) = iter.next() {
                             if let Statement::Preprocessor(prep) = stmt.clone()
                                 && matches!(prep, Preprocessor::EndFor)
                             {
@@ -173,14 +172,15 @@ fn preprocess_one(
                                 break;
                             } else {
                                 defs.extend(new_defs);
-                                preprocess_one(&stmt, stmt_iter, defs, new, errs);
+                                preprocess_one(&stmt, &mut iter, defs, new, errs);
                             }
-                            stmt_count += 1;
                         }
                     }
-                    for _ in 0..stmt_count {
-                        stmt_iter.next();
-                    }
+
+                    // I won't lie, I have no idea why I need this lol
+                    stmt_iter.next();
+                    stmt_iter.next();
+
                     if had_endfor {
                         errs.push("FOR without matching ENDFOR!".to_owned())
                     }
