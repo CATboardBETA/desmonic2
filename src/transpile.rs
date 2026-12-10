@@ -1,5 +1,5 @@
 use crate::parse::{Comparison, Dot, Expr, Index, Statement, SwitchCase};
-use crate::preprocess::Def;
+use crate::preprocess::{eval_pexpr, Def};
 use crate::type_check::{BUILTIN_FUNCS, ExprType, StructStorage};
 use convert_case::ccase;
 use regex::{Captures, regex};
@@ -207,17 +207,11 @@ pub fn transpile_many(
                             let v = v.replace("\\\\", "\\");
                             let v = re
                                 .replace_all(&v, |caps: &Captures| {
-                                    match prep_defs
+                                    prep_defs
                                         .get(
                                             caps[0].to_owned().strip_circumfix("##", "##").unwrap(),
                                         )
-                                        .unwrap()
-                                    {
-                                        Def::Err => "0".to_string(),
-                                        Def::Num(n) => n.to_string(),
-                                        Def::Str(s) => s.clone(),
-                                        Def::Deffed => "1".to_string(),
-                                    }
+                                        .unwrap().to_string()
                                 })
                                 .to_string();
                             if k.len() > 1 {
@@ -362,6 +356,7 @@ fn tr(
                         Def::Str(_) => "0".to_owned(),
                         Def::Num(n) => n.to_string(),
                         Def::Deffed => "1".to_owned(),
+                        Def::List(_) => "0".to_owned(),
                     }
                 } else {
                     let replaced = s.replace('_', "");
@@ -785,17 +780,10 @@ fn tr(
 
             format!("\\left\\{{{cases}\\right\\}}")
         }
-        Expr::PrepVal(v) => {
-            if let Some(def) = prep_defs.get(v) {
-                match def {
-                    Def::Err => "-1".to_owned(),
-                    Def::Str(_) => "0".to_owned(),
-                    Def::Num(n) => n.to_string(),
-                    Def::Deffed => "1".to_owned(),
-                }
-            } else {
-                "0".to_owned()
-            }
+        Expr::PrepVal(x) => {
+            // TODO: report errors instead of silently failing
+            eval_pexpr(x, prep_defs, &mut vec![]).to_string()
+
         }
     }
 }

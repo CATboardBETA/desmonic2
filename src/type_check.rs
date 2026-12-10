@@ -317,6 +317,7 @@ pub fn check(
                     ));
                     Et::Conflict
                 }
+                Def::List(_) => Et::NumList
             },
             (Some(_), Some(_)) => {
                 errs.push(format!("Cannot use var `{v}` because it has been defined in the preprocessor and regular expressions!"));

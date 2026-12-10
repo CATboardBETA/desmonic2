@@ -1,6 +1,5 @@
 
-#DEFINE X1 7;
-#FOR I IN [1, 3, X1];
-y == I * x^2;
+#DEFINE L [1, 3, 7];
+#FOR I TO 3;
+y == ##L[I]## * x^2;
 #ENDFOR;
-let c = I*X1;

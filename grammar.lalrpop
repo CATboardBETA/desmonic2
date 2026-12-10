@@ -41,7 +41,7 @@ Preprocessor: Preprocessor = {
     "ENDIF" => Preprocessor::EndIf,
     "FOR" <v:Var> "FROM" <l:PAtom> "TO" <r:PAtom> => Preprocessor::For(v, Some(l), r),
     "FOR" <v:Var> "TO" <r:PAtom> => Preprocessor::For(v, None, r),
-    "FOR" <v:Var> "IN" <l:PList> => Preprocessor::ForList(v, l),
+    "FOR" <v:Var> "IN" <l:Boxed<PAtom>> => Preprocessor::ForList(v, l),
     "ENDFOR" => Preprocessor::EndFor,
 };
 
@@ -184,7 +184,7 @@ Comp: ComparisonOp = {
 A: Expr = {
     <n:Num> => Expr::Num(n),
     <v:Var> => Expr::Var(v),
-    "##" <v:Var> "##" => Expr::PrepVal(v),
+    "##" <x:PAtom> "##" => Expr::PrepVal(x),
     "(" <Atom> ")",
     "|" <v:Boxed<AtomInner>> "|" => Expr::Abs(v),
     List,
@@ -196,23 +196,26 @@ PA: PExpr = {
     <n:Num> => PExpr::Num(n),
     <v:Var> => PExpr::Var(v),
     <s:Str> => PExpr::Str(s),
+    <l:PList> => PExpr::List(l),
     "(" <PAtom> ")",
 }
 
 PAtom: PExpr =  {
     #[precedence(level="1")]
     <PA>,
-    #[precedence(level="2")] #[assoc(side="right")]
+    #[precedence(level="2")]
+    <a:Boxed<PAtom>> "[" <i:Boxed<PAtom>> "]" => PExpr::Index(a, i),
+    #[precedence(level="3")] #[assoc(side="right")]
     <a:PAtom> "^" <b:PAtom> => PExpr::Exp(bx(a), bx(b)),
-    #[precedence(level="3")] #[assoc(side="left")]
+    #[precedence(level="4")] #[assoc(side="left")]
     <a:PAtom> "*" <b:PAtom> => PExpr::Mul(bx(a), bx(b)),
-    #[precedence(level="3")] #[assoc(side="left")]
+    #[precedence(level="4")] #[assoc(side="left")]
     <a:PAtom> "/" <b:PAtom> => PExpr::Div(bx(a), bx(b)),
-    #[precedence(level="4")] #[assoc(side="right")]
+    #[precedence(level="5")] #[assoc(side="right")]
     "-" <a:PAtom> => PExpr::Neg(bx(a)),
-    #[precedence(level="5")] #[assoc(side="left")]
+    #[precedence(level="6")] #[assoc(side="left")]
     <a:PAtom> "+" <b:PAtom> => PExpr::Add(bx(a), bx(b)),
-    #[precedence(level="5")] #[assoc(side="left")]
+    #[precedence(level="6")] #[assoc(side="left")]
     <a:PAtom> "-" <b:PAtom> => PExpr::Sub(bx(a), bx(b)),
 }
 

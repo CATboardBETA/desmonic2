@@ -97,7 +97,7 @@ pub enum Expr {
     Div(Box<Expr>, Box<Expr>),
     Exp(Box<Expr>, Box<Expr>),
     Var(String),
-    PrepVal(String),
+    PrepVal(PExpr),
     If {
         cmp: Comparison,
         body: Box<Expr>,
@@ -186,13 +186,15 @@ pub enum Preprocessor {
     IfNDef(String),
     EndIf,
     For(String, Option<PExpr>, PExpr),
-    ForList(String, Vec<PExpr>),
+    ForList(String, Box<PExpr>),
     EndFor,
 }
 
 #[derive(Debug, PartialEq, Clone)]
 pub(crate) enum PExpr {
     Num(f32),
+    Index(Box<PExpr>, Box<PExpr>),
+    List(Vec<PExpr>),
     Var(String),
     Str(String),
     Neg(Box<PExpr>),

@@ -1,6 +1,7 @@
 use crate::parse::Preprocessor;
 use crate::parse::{PExpr, Statement};
 use std::collections::HashMap;
+use std::fmt::{Display, Formatter};
 use std::ops::{Add, Div, Mul, Neg, Sub};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -8,7 +9,20 @@ pub enum Def {
     Err,
     Num(f32),
     Str(String),
+    List(Vec<Def>),
     Deffed,
+}
+
+impl Display for Def {
+    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Def::Err => write!(f, "-1"),
+            Def::Num(n) => write!(f, "{n}"),
+            Def::Str(s) => write!(f, "{s}"),
+            Def::List(l) => write!(f, "[{}]", l.iter().map(Self::to_string).collect::<Vec<_>>().join(", ")),
+            Def::Deffed => write!(f, "1"),
+        }
+    }
 }
 
 impl Neg for Def {
@@ -202,8 +216,21 @@ fn preprocess_one(
             Preprocessor::EndFor => errs.push("Mismatched `#ENDFOR`".to_owned()),
             Preprocessor::ForList(index, l) => {
                 let mut had_endfor = true;
+                let l = if let PExpr::List(l) = *l.clone(){
+                    l.iter().map(|x| eval_pexpr(x, defs, errs)).collect()
+                } else if let PExpr::Var(v) = *l.clone() {
+                    if let Some(d) = defs.get(&v) && let Def::List(l) = d {
+                        l.clone()
+                    } else {
+                        errs.push("Can only iterate in the preprocessor over a list literal or a variable containing a list.".to_owned());
+                        return;
+                    }
+                } else {
+                    errs.push("Can only iterate in the preprocessor over a list literal or a variable containing a list.".to_owned());
+                    return;
+                };
                 for x in l {
-                    defs.insert(index.clone(), eval_pexpr(x, defs, errs));
+                    defs.insert(index.clone(), x);
 
                     let mut iter = stmt_iter.clone();
                     while let Some((stmt, new_defs)) = iter.next() {
@@ -218,6 +245,7 @@ fn preprocess_one(
                         }
                     }
                 }
+
 
                 stmt_iter.next();
                 stmt_iter.next();
@@ -240,7 +268,7 @@ fn preprocess_one(
     }
 }
 
-fn eval_pexpr(e: &PExpr, defs: &HashMap<String, Def>, errs: &mut Vec<String>) -> Def {
+pub fn eval_pexpr(e: &PExpr, defs: &HashMap<String, Def>, errs: &mut Vec<String>) -> Def {
     match e {
         PExpr::Num(n) => Def::Num(*n),
         PExpr::Var(n) => {
@@ -267,6 +295,29 @@ fn eval_pexpr(e: &PExpr, defs: &HashMap<String, Def>, errs: &mut Vec<String>) ->
             }
         }
         PExpr::Str(s) => Def::Str(s.clone()),
-
+        PExpr::List(l) => Def::List(l.iter().map(|x| eval_pexpr(x, defs, errs)).collect()),
+        PExpr::Index(l, i) => {
+            let i = eval_pexpr(i, defs, errs);
+            let i = if let Def::Num(n) = i {
+                n.round() as usize
+            } else {
+                errs.push("Can only index a preprocessor expression with a number.".to_owned());
+                return Def::Err;
+            };
+            match eval_pexpr(l, defs, errs) {
+                Def::List(l) => {
+                    if let Some(x) = l.get(i)  {
+                        x.clone()
+                    } else {
+                        errs.push(format!("Preprocessor list does not contain index `{}`", i));
+                        Def::Err
+                    }
+                },
+                _ => {
+                    errs.push("Preprocessor can only index into a list.".to_owned());
+                    Def::Err
+                }
+            }
+        }
     }
 }
